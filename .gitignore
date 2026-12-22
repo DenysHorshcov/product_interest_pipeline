@@ -1,0 +1,52 @@
+# Data: raw and derived data is never committed
+data/
+*.jsonl
+*.jsonl.gz
+!tests/fixtures/*.jsonl
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+.databrickscfg
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Spark / Delta local artifacts
+spark-warehouse/
+metastore_db/
+derby.log
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/profiles.yml
+
+# Airflow
+airflow/logs/
+airflow/plugins/__pycache__/
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfvars
+!infra/*.tfvars.example
+
+# Databricks bundles
+.databricks/
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
