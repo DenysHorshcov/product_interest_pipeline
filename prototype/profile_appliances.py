@@ -18,6 +18,7 @@ meta = (base / f"meta_{category}.jsonl.gz").as_posix()
 
 con = duckdb.connect()
 con.execute("SET threads TO 4")
+con.execute("SET TimeZone = 'UTC'")  # all date arithmetic in UTC
 
 
 def q(title: str, sql: str) -> None:
@@ -79,28 +80,46 @@ SELECT count(*) AS meta_rows,
        count(*) FILTER (WHERE main_category IS NULL) AS no_main_category
 FROM m""")
 
-# Timestamps are epoch milliseconds in the real data; verified above before relying on this.
-con.execute("""
+# Timestamps are epoch milliseconds (verified above: all values fall in 2000-2023 as ms).
+# rv_raw keeps duplicates; rv drops duplicate (user_id, parent_asin, timestamp) keys.
+VALID = "parent_asin IS NOT NULL AND parent_asin <> '' AND rating BETWEEN 1 AND 5"
+con.execute(f"""
+CREATE VIEW rv_raw AS
+SELECT parent_asin, rating, to_timestamp(timestamp / 1000) AS ts FROM r WHERE {VALID}
+""")
+con.execute(f"""
 CREATE VIEW rv AS
-SELECT parent_asin, rating, to_timestamp(timestamp / 1000) AS ts
-FROM r
-WHERE parent_asin IS NOT NULL AND parent_asin <> '' AND rating BETWEEN 1 AND 5
+SELECT parent_asin, rating, ts FROM (
+    SELECT parent_asin, rating, to_timestamp(timestamp / 1000) AS ts,
+           row_number() OVER (PARTITION BY user_id, parent_asin, timestamp) AS rn
+    FROM r WHERE {VALID}
+) WHERE rn = 1
 """)
-con.execute("""
-CREATE VIEW first_seen AS
-SELECT parent_asin, min(ts) AS first_ts FROM rv GROUP BY parent_asin
-""")
-con.execute("""
-CREATE VIEW early AS
-SELECT rv.parent_asin, count(*) AS early_n, avg(rv.rating) AS early_rating
-FROM rv JOIN first_seen f USING (parent_asin)
-WHERE rv.ts < f.first_ts + INTERVAL 90 DAY
-GROUP BY rv.parent_asin
-""")
+
+
+def make_views(src: str, suffix: str) -> None:
+    con.execute(f"""CREATE VIEW first_seen{suffix} AS
+        SELECT parent_asin, min(ts) AS first_ts FROM {src} GROUP BY parent_asin""")
+    con.execute(f"""CREATE VIEW early{suffix} AS
+        SELECT v.parent_asin, count(*) AS early_n, avg(v.rating) AS early_rating
+        FROM {src} v JOIN first_seen{suffix} f USING (parent_asin)
+        WHERE v.ts < f.first_ts + INTERVAL 90 DAY
+        GROUP BY v.parent_asin""")
+
+
+make_views("rv", "")
+make_views("rv_raw", "_raw")
 
 q("data end date", "SELECT max(ts) AS last_review_ts FROM rv")
 
-q("KEY: products by number of reviews in first 90 days", """
+q("KEY (raw, with duplicates): products by reviews in first 90 days", """
+SELECT count(*) AS products_total,
+       count(*) FILTER (WHERE early_n >= 1) AS ge1,
+       count(*) FILTER (WHERE early_n >= 3) AS ge3,
+       count(*) FILTER (WHERE early_n >= 5) AS ge5
+FROM early_raw""")
+
+q("KEY (deduplicated): products by reviews in first 90 days", """
 SELECT count(*) AS products_total,
        count(*) FILTER (WHERE early_n >= 1) AS ge1,
        count(*) FILTER (WHERE early_n >= 3) AS ge3,
@@ -125,3 +144,35 @@ q("cohort year of first review (products with >=3 early reviews)", """
 SELECT year(f.first_ts) AS cohort, count(*) AS products
 FROM early e JOIN first_seen f USING (parent_asin)
 WHERE e.early_n >= 3 GROUP BY 1 ORDER BY 1""")
+
+# Provisional outcome check: share of products with >=1 review in months 10-12 after the first
+# review, i.e. ts in [first + 9 months, first + 12 months). Only products whose full
+# 90-day window and month-12 are observed (first + 15 months <= data end). Step 2 finalizes this.
+q("PROVISIONAL: retention in months 10-12 by early-rating group (>=3 early reviews)", """
+WITH base AS (
+    SELECT e.parent_asin, e.early_rating,
+           CASE WHEN e.early_rating < 3.5 THEN '1 low (<3.5)'
+                WHEN e.early_rating < 4.5 THEN '2 medium (3.5-4.5)'
+                ELSE '3 high (>=4.5)' END AS grp,
+           f.first_ts
+    FROM early e JOIN first_seen f USING (parent_asin)
+    WHERE e.early_n >= 3 AND f.first_ts + INTERVAL 15 MONTH <= (SELECT max(ts) FROM rv)
+), flag AS (
+    SELECT b.parent_asin, b.grp,
+           count(*) FILTER (WHERE v.ts >= b.first_ts + INTERVAL 9 MONTH
+                              AND v.ts <  b.first_ts + INTERVAL 12 MONTH) > 0 AS retained
+    FROM base b JOIN rv v USING (parent_asin)
+    GROUP BY b.parent_asin, b.grp
+)
+SELECT grp, count(*) AS products, count(*) FILTER (WHERE retained) AS retained,
+       round(100.0 * count(*) FILTER (WHERE retained) / count(*), 1) AS retained_pct
+FROM flag GROUP BY grp UNION ALL
+SELECT '0 all', count(*), count(*) FILTER (WHERE retained),
+       round(100.0 * count(*) FILTER (WHERE retained) / count(*), 1) FROM flag
+ORDER BY grp""")
+
+q("products with >=3 early reviews that still have a review after day 90 (needed for Cox)", """
+SELECT count(*) AS ge3_products,
+       count(*) FILTER (WHERE last_ts >= first_ts + INTERVAL 90 DAY) AS active_after_90d
+FROM (SELECT e.parent_asin, f.first_ts, (SELECT max(ts) FROM rv x WHERE x.parent_asin = e.parent_asin) AS last_ts
+      FROM early e JOIN first_seen f USING (parent_asin) WHERE e.early_n >= 3)""")
