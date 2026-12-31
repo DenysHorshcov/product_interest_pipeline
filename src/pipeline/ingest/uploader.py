@@ -63,6 +63,12 @@ def _cp(cli: str, src: Path, dest: str, recursive: bool = False) -> None:
         raise RuntimeError(f"upload failed for {src}: {result.stderr.strip()[:500]}")
 
 
+def _mkdir(cli: str, dest: str) -> None:
+    result = subprocess.run([cli, "fs", "mkdir", dest], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"mkdir failed for {dest}: {result.stderr.strip()[:500]}")
+
+
 def run(category: str, data_dir: Path) -> None:
     load_env()
     for var in ("DATABRICKS_HOST", "DATABRICKS_TOKEN"):
@@ -76,6 +82,8 @@ def run(category: str, data_dir: Path) -> None:
         raise SystemExit("no batches found; run the slicer first")
 
     base = f"{VOLUME_ROOT}/category={category}"
+    _mkdir(cli, f"{base}/meta")
+    _mkdir(cli, f"{base}/reviews")
     log.info("uploading metadata")
     _cp(cli, meta, f"{base}/meta/{meta.name}")
     log.info("uploading review batches (this can take a while)")
