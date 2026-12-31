@@ -5,6 +5,7 @@ One JSON file per category directory: data/raw/category=<name>/manifest.json
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from dataclasses import asdict, dataclass
@@ -29,6 +30,26 @@ def sha256_of(path: Path, chunk_size: int = 1 << 20) -> str:
         while chunk := f.read(chunk_size):
             h.update(chunk)
     return h.hexdigest()
+
+
+def count_lines(path: Path) -> int:
+    """Number of non-empty lines in a gzipped JSONL file (= number of records)."""
+    n = 0
+    with gzip.open(path, "rb") as f:
+        for line in f:
+            if line.strip():
+                n += 1
+    return n
+
+
+def fill_row_counts(directory: Path, entries: dict[str, FileEntry]) -> bool:
+    """Fill missing row_count values. Returns True if anything changed."""
+    changed = False
+    for entry in entries.values():
+        if entry.row_count is None:
+            entry.row_count = count_lines(directory / entry.file_name)
+            changed = True
+    return changed
 
 
 def load(directory: Path) -> dict[str, FileEntry]:

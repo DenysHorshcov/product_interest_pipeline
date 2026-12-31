@@ -84,7 +84,8 @@ def run(category: str, data_dir: Path) -> None:
     base = f"{VOLUME_ROOT}/category={category}"
     _mkdir(cli, f"{base}/meta")
     _mkdir(cli, f"{base}/reviews")
-    log.info("uploading metadata")
+    log.info("uploading manifest and metadata")
+    _cp(cli, meta.parent / "manifest.json", f"{base}/manifest.json")
     _cp(cli, meta, f"{base}/meta/{meta.name}")
     log.info("uploading review batches (this can take a while)")
     _cp(cli, batches, f"{base}/reviews", recursive=True)

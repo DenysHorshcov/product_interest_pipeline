@@ -1,0 +1,18 @@
+# Databricks Asset Bundle for the product-interest pipeline.
+# Host and token come from the environment (DATABRICKS_HOST, DATABRICKS_TOKEN), never from this file.
+bundle:
+  name: product_interest_pipeline
+
+sync:
+  paths:
+    - ../src
+  include:
+    - ../src/**/*.py
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    default: true
+    mode: development

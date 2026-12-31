@@ -91,6 +91,8 @@ def run(category: str, data_dir: Path) -> dict[str, manifest.FileEntry]:
             downloaded_at=datetime.now(UTC).isoformat(timespec="seconds"),
         )
         manifest.save(target, entries)
+    if manifest.fill_row_counts(target, entries):
+        manifest.save(target, entries)
     return entries
 
 

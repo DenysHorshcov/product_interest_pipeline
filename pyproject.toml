@@ -13,6 +13,7 @@ dependencies = [
 [project.optional-dependencies]
 analysis = ["lifelines>=0.29", "statsmodels>=0.14", "scipy>=1.13", "matplotlib>=3.8"]
 dev = ["pytest>=8", "ruff>=0.6"]
+spark = ["pyspark==3.5.3", "delta-spark==3.2.1"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -24,6 +25,8 @@ include = ["src*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "-m \"not spark\""
+markers = ["spark: needs Spark + Delta (run in Docker or CI, see docker/Dockerfile.spark)"]
 
 [tool.ruff]
 line-length = 100

@@ -1,0 +1,26 @@
+resources:
+  jobs:
+    bronze_ingest:
+      name: bronze_ingest
+      max_concurrent_runs: 1
+      parameters:
+        - name: category
+          default: Appliances
+        - name: batch_month
+          default: ""
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
+      tasks:
+        - task_key: bronze
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/pipeline/spark/bronze_job.py
+            parameters:
+              - "--category"
+              - "{{job.parameters.category}}"
+              - "--batch-month"
+              - "{{job.parameters.batch_month}}"
+              - "--code-root"
+              - "${workspace.file_path}"
